@@ -1,13 +1,23 @@
 import { HEIGHT, WEATHER, WIDTH } from './config.js';
+import { motionWeather, roadWeather, tireWake, vehicleShadow } from './atmosphere.js';
 import { rearCar } from './cars.js';
-import { ellipse, gradient, line, shape } from './ink.js';
-import { chevron, gate, panorama, pavilion, pennant, teaBush, tree } from './scenery.js';
+import { box, ellipse, glow, gradient, line, shape } from './ink.js';
+import { barrier, chevron, crowd, daylightGlare, estateSign, gate, panorama, pavilion, pennant, teaBush, tree } from './scenery.js';
 import { clamp, lerp, noise, wrap } from './random.js';
 
 const NEAR = 14;
 const FAR = 304;
 const SLICE = 2.5;
 const FOCAL = 605;
+const COURSE_INK = [
+  { terrace: ['#214a3d', '#4b784e', '#658e56', '#719450', '#b6bf75'], gravel: '#aa9873', curb: ['#eddec0', '#c85b43'], line: '#f6e2ad', grain: '#f3e4b839' },
+  { terrace: ['#1d4148', '#3b6c61', '#4c8072', '#4a7363', '#91ad85'], gravel: '#76877b', curb: ['#d5e1d8', '#bc5950'], line: '#e3f0e5', grain: '#d6ede83a' },
+  { terrace: ['#172f3b', '#315856', '#415d60', '#3f6258', '#829075'], gravel: '#6b6c64', curb: ['#dbc7a5', '#98605a'], line: '#fae2ad', grain: '#d6c1a132' },
+];
+const PROP_SIZE = {
+  gate: .068, house: .14, tree: .105, flag: .078, tea: .077, turn: .061, lamp: .09,
+  coin: .061, bale: .061, crowd: .074, barrier: .069, sign: .073,
+};
 
 function camera(world, mode) {
   const { route, player } = world;
@@ -42,58 +52,154 @@ function camera(world, mode) {
     const end = rows[Math.floor(offset) + 1];
     const fraction = offset % 1;
     const scale = FOCAL / Math.max(.5, depth);
-    return { depth, scale, x: lerp(start.x, end.x, fraction) + scale * lane, y: lerp(start.y, end.y, fraction), clip: start.clip, width: lerp(start.width, end.width, fraction), section: start.section };
+    return {
+      depth, scale, x: lerp(start.x, end.x, fraction) + scale * lane, y: lerp(start.y, end.y, fraction),
+      clip: start.clip, width: lerp(start.width, end.width, fraction), section: start.section,
+    };
   }
   return { rows, project, origin, shift: bend * -108 + (cover ? 45 : -45) };
 }
 
-function ribbon(ctx, fill, near, far, low, high) {
-  shape(ctx, fill, [[near.x + near.half * low, near.y], [near.x + near.half * high, near.y], [far.x + far.half * high, far.y], [far.x + far.half * low, far.y]]);
+function ribbon(ctx, fill, near, far, low, high, farLow = low, farHigh = high) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(near.x + near.half * low, near.y);
+  ctx.lineTo(near.x + near.half * high, near.y);
+  ctx.lineTo(far.x + far.half * farHigh, far.y - .24);
+  ctx.lineTo(far.x + far.half * farLow, far.y - .24);
+  ctx.closePath();
+  ctx.fill();
 }
 
-function roadSurface(ctx, scene, world, weather) {
-  const { rows } = scene;
+function sideBand(ctx, fill, near, far, side, low, high, farLow = low, farHigh = high) {
+  if (side === 1) ribbon(ctx, fill, near, far, low, high, farLow, farHigh);
+  else ribbon(ctx, fill, near, far, -high, -low, -farHigh, -farLow);
+}
+
+function visibleSegments(rows) {
+  const segments = [];
   for (let index = rows.length - 2; index > 0; index--) {
     const near = rows[index];
     const far = rows[index + 1];
     if (far.y >= near.clip || near.y <= far.y || far.y > HEIGHT || near.y < 0) continue;
     const bottom = Math.min(near.y, near.clip, HEIGHT + 1);
-    const stripe = Math.floor(far.distance / 5);
-    const section = near.section;
-    const bridge = section === 'bridge';
-    const tea = section === 'tea';
-    ctx.fillStyle = weather.field[wrap(stripe, 3)];
-    ctx.fillRect(0, far.y - .55, WIDTH, bottom - far.y + 1.45);
-    if (tea || section === 'village') {
-      for (const side of [-1, 1]) {
-        for (let terrace = 0; terrace < 6; terrace++) {
-          const offset = 1.5 + terrace * .62;
-          const left = Math.min(offset * side, (offset + .33) * side);
-          const right = Math.max(offset * side, (offset + .33) * side);
-          ribbon(ctx, terrace % 2 === 0 ? '#c4d58316' : '#132e2e26', near, far, left, right);
+    if (bottom === near.y) segments.push([near, far]);
+    else {
+      const part = (bottom - far.y) / (near.y - far.y);
+      segments.push([{
+        ...near, y: bottom, x: lerp(far.x, near.x, part), half: lerp(far.half, near.half, part),
+        scale: lerp(far.scale, near.scale, part), distance: lerp(far.distance, near.distance, part),
+      }, far]);
+    }
+  }
+  return segments;
+}
+
+function terraceOffset(distance, side, row) {
+  return 1.32 + row * .63 + row * row * .018 + Math.sin(distance / 27 + row * .42 + side) * (.105 + row * .023)
+    + Math.cos(distance / 13 + row * .90) * .034;
+}
+
+function fieldRows(ctx, near, far, ink, weather, seed) {
+  const terrain = near.section;
+  const bridge = terrain === 'bridge';
+  const key = Math.round(far.distance * 4) + seed * 61;
+  const floor = bridge ? ink.terrace[0] : weather.field[0];
+  box(ctx, floor, 0, far.y - .24, WIDTH, near.y - far.y + .45);
+  if (terrain === 'tea' || terrain === 'hairpin') {
+    const [dirt, leaf, young, old, tip] = ink.terrace;
+    for (const side of [-1, 1]) {
+      for (let row = 0; row < 8; row++) {
+        const offset = terraceOffset(near.distance, side, row);
+        const distant = terraceOffset(far.distance, side, row);
+        const width = .42 + row * .028;
+        const lengthwise = noise(key + row * 41 + side * 7);
+        sideBand(ctx, dirt, near, far, side, offset - .06, offset + width + .06, distant - .06, distant + width + .06);
+        sideBand(ctx, [leaf, old, young][row % 3], near, far, side, offset, offset + width * .88, distant, distant + width * .88);
+        if (row % 3 !== 1 || lengthwise > .63) {
+          const gleam = .025 + lengthwise * .049;
+          sideBand(ctx, tip, near, far, side, offset + .12, offset + .12 + gleam, distant + .12, distant + .14 + gleam);
         }
       }
     }
-    ribbon(ctx, bridge ? '#93aca4' : '#9aa58a', near, far, -1.14, 1.14);
-    ribbon(ctx, weather.road[wrap(stripe, 2)], near, far, -1.005, 1.005);
+  } else if (terrain === 'village') {
     for (const side of [-1, 1]) {
-      const edge = side === 1 ? [.975, 1.095] : [-1.095, -.975];
-      ribbon(ctx, wrap(stripe, 2) ? '#dc6d4e' : weather.line, near, far, ...edge);
-      const inner = side === 1 ? [.956, .975] : [-.975, -.956];
-      ribbon(ctx, '#f6eed6b8', near, far, ...inner);
-      if (bridge || world.weather === 2) {
-        const railOffset = side * 1.12;
-        const riseNear = (bridge ? .87 : .31) * near.scale;
-        const riseFar = (bridge ? .87 : .31) * far.scale;
-        line(ctx, world.weather === 2 ? '#ffbe72' : '#dee4cf', Math.min(8, Math.max(1, near.scale * .075)), [[far.x + railOffset * far.half, far.y - riseFar], [near.x + railOffset * near.half, near.y - riseNear]]);
-        if (index % 3 === 0) line(ctx, '#32444a', Math.min(8, near.scale * .12 + 1), [[near.x + railOffset * near.half, near.y], [near.x + railOffset * near.half, near.y - riseNear]]);
+      sideBand(ctx, '#776e5275', near, far, side, 1.12, 1.43);
+      sideBand(ctx, '#c9b28648', near, far, side, 1.15, 1.31);
+      sideBand(ctx, '#c6d09524', near, far, side, 1.58, 2.4);
+    }
+  }
+}
+
+function asphaltFlecks(ctx, near, far, ink, key) {
+  if (near.scale < 7 || near.y - far.y < 1.2) return;
+  ctx.beginPath();
+  ctx.strokeStyle = ink.grain;
+  ctx.lineWidth = Math.min(1.25, near.scale * .041);
+  for (let fleck = 0; fleck < 13; fleck++) {
+    const dust = key + fleck * 11;
+    const depth = noise(dust);
+    const lane = noise(dust + 1) * 1.91 - .95;
+    const x = lerp(near.x + lane * near.half, far.x + lane * far.half, depth);
+    const y = lerp(near.y, far.y, depth);
+    const dash = Math.min(9, near.scale * (.028 + noise(dust + 2) * .13));
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dash, y - dash * .19);
+  }
+  ctx.stroke();
+}
+
+function bridgeRail(ctx, near, far, side, stripe, night) {
+  const offset = side * 1.15;
+  const nearX = near.x + near.half * offset;
+  const farX = far.x + far.half * offset;
+  const nearY = near.y - near.scale * .88;
+  const farY = far.y - far.scale * .88;
+  const stroke = clamp(near.scale * .092, 1, 9);
+  if (wrap(stripe, 4) === 0) {
+    line(ctx, '#263e43', stroke * 1.8, [[nearX,near.y],[nearX,nearY]]);
+    line(ctx, night ? '#ffcf85' : '#a8b2a1', stroke * .54, [[nearX - 1,near.y - 2],[nearX - 1,nearY]]);
+  }
+  line(ctx, '#2c434b', stroke * 1.28, [[farX,farY + 1],[nearX,nearY + 1]]);
+  line(ctx, night ? '#e8ac77' : '#bacac0', stroke * .73, [[farX,farY],[nearX,nearY]]);
+  line(ctx, '#9da6a2', stroke * .6, [[farX,far.y - far.scale * .46],[nearX,near.y - near.scale * .46]]);
+}
+
+function roadSurface(ctx, segments, world, weather) {
+  const ink = COURSE_INK[world.weather];
+  const night = world.weather === 2;
+  for (const [near, far] of segments) fieldRows(ctx, near, far, ink, weather, world.route.seed);
+  for (const [near, far] of segments) {
+    const distance = (near.distance + far.distance) * .5;
+    const stripe = Math.floor(distance / SLICE);
+    const curb = wrap(Math.floor(distance / 5), 2);
+    const bridge = near.section === 'bridge';
+    const village = near.section === 'village';
+    ribbon(ctx, bridge ? '#516268' : ink.gravel, near, far, -1.155, 1.155);
+    ribbon(ctx, weather.road[0], near, far, -1.003, 1.003);
+    ribbon(ctx, world.weather === 1 ? '#a7c6cd1f' : '#c4bdad13', near, far, -.30, .30);
+    for (const side of [-1, 1]) {
+      sideBand(ctx, '#122e3929', near, far, side, .31, .50);
+      sideBand(ctx, '#122e3922', near, far, side, .70, .82);
+      sideBand(ctx, '#17293095', near, far, side, .968, 1.102);
+      sideBand(ctx, ink.curb[curb], near, far, side, .981, 1.083);
+      sideBand(ctx, curb ? '#f8b085a0' : '#fff8dca5', near, far, side, 1.046, 1.077);
+      sideBand(ctx, '#3042464a', near, far, side, 1.082, 1.156);
+      sideBand(ctx, weather.line, near, far, side, .934, .951);
+      if (village) sideBand(ctx, '#e7d4a34e', near, far, side, 1.14, 1.18);
+      if (bridge) bridgeRail(ctx, near, far, side, stripe, night);
+      else if (night && wrap(stripe, 3) === 0) {
+        const x = near.x + near.half * side * 1.063;
+        ellipse(ctx, '#ffc58982', x, near.y, Math.max(1, near.scale * .105), Math.max(.45, near.scale * .033));
       }
     }
-    if (world.weather === 1 && index % 4 === 0) {
-      const ripple = (noise(stripe * 23) - .5) * 1.48;
-      ribbon(ctx, '#9bd1db2b', near, far, ripple, ripple + .22);
+    asphaltFlecks(ctx, near, far, ink, stripe * 71 + world.route.seed * 123);
+    if (bridge) {
+      ribbon(ctx, ink.line, near, far, -.029, -.015);
+      ribbon(ctx, ink.line, near, far, .015, .029);
+    } else if (wrap(Math.floor(distance / 5), 3) < 2) {
+      ribbon(ctx, ink.line, near, far, -.0105, .0105);
     }
-    if (wrap(stripe, 3) !== 2) ribbon(ctx, world.weather === 1 ? '#c6d9da9c' : '#f0d193b8', near, far, -.014, .014);
   }
 }
 
@@ -105,10 +211,22 @@ function surfaceQuad(ctx, scene, distance, lane, length, width, color) {
   shape(ctx, color, [[near.x-near.scale*half,near.y],[near.x+near.scale*half,near.y],[far.x+far.scale*half,far.y],[far.x-far.scale*half,far.y]]);
 }
 
-function finishLine(ctx, scene, distance) {
+function finishLine(ctx, scene, distance, night) {
   const width = scene.project(distance).width;
-  for (let row = 0; row < 3; row++) for (let square = 0; square < 16; square++) {
-    surfaceQuad(ctx, scene, distance + (row - 1) * .78, ((square - 7.5) / 8) * width, .82, width / 8 + .025, (square + row) % 2 ? '#172c37' : '#f8eccd');
+  const paint = night ? '#e4c694' : '#f8eccd';
+  for (let row = 0; row < 3; row++) {
+    for (let square = 0; square < 16; square++) {
+      const color = (square + row) % 2 ? '#172c37' : paint;
+      surfaceQuad(ctx, scene, distance + (row - 1) * .78, ((square - 7.5) / 8) * width, .82, width / 8 + .025, color);
+    }
+  }
+  for (const offset of [-1.58, 1.58]) surfaceQuad(ctx, scene, distance + offset, 0, .13, width * 1.91, paint);
+  for (let slot = 0; slot < 6; slot++) {
+    const station = distance - 6.3 - slot * 4.2;
+    const lane = slot % 2 ? -2.24 : 2.24;
+    const fill = '#f7ead477';
+    surfaceQuad(ctx, scene, station, lane, .15, 2.35, fill);
+    for (const side of [-1, 1]) surfaceQuad(ctx, scene, station - .6, lane + side * 1.1, 1.24, .14, fill);
   }
 }
 
@@ -117,20 +235,12 @@ function roadDetails(ctx, scene, world) {
     if (mark.distance < scene.origin + 4 || mark.distance > scene.origin + FAR) continue;
     for (const tire of [-.68, .68]) surfaceQuad(ctx, scene, mark.distance, mark.lane + tire, 1.4, .14, '#1724349c');
   }
-  if (world.weather === 2) {
-    const { player } = world;
-    const near = scene.project(player.distance + 1, player.lane);
-    const middle = scene.project(player.distance + 18, player.lane);
-    const far = scene.project(player.distance + 40, player.lane * .70);
-    const light = gradient(ctx, 0, near.y, 0, far.y - 1, ['#ffe8aa70', '#ffe1a349', '#ffe5ae00']);
-    shape(ctx, light, [[near.x-35,near.y],[middle.x-83,middle.y],[far.x-63,far.y],[far.x+64,far.y],[middle.x+83,middle.y],[near.x+35,near.y]]);
-  }
   const { route } = world;
   const first = Math.floor(scene.origin / route.length);
   for (let copy = first; copy <= first + 1; copy++) {
     if (route.closed || copy === 0 || copy === 1) {
       const distance = copy * route.length;
-      if (distance > scene.origin + 4 && distance < scene.origin + FAR) finishLine(ctx, scene, distance);
+      if (distance > scene.origin + 4 && distance < scene.origin + FAR) finishLine(ctx, scene, distance, world.weather === 2);
     }
     if (copy < 0 || copy >= world.total) continue;
     for (const item of route.items) {
@@ -168,7 +278,17 @@ function collectProps(scene, world) {
   };
   const first = Math.floor(scene.origin / route.length);
   for (let copy = first; copy <= first + 1; copy++) {
-    if (route.closed || copy === 0 || copy === 1) add(copy * route.length, 0, 'gate', copy === world.total);
+    if (route.closed || copy === 0 || copy === 1) {
+      const distance = copy * route.length;
+      add(distance, 0, 'gate', copy === world.total);
+      for (const side of [-1, 1]) {
+        for (const [group, offset] of [-17, -8, 8, 18].entries()) {
+          const outside = route.at(distance + offset).width + 3.5 + group % 2 * 1.4;
+          add(distance + offset, side * outside, 'crowd', group * 2 + Number(side > 0));
+          add(distance + offset - 2.5, side * (outside - 1.6), 'flag', side < 0 ? 1 : 0);
+        }
+      }
+    }
     if (copy < 0 || copy >= world.total) continue;
     for (const item of route.items) {
       if (item.kind !== 'coin' && item.kind !== 'bale') continue;
@@ -176,32 +296,62 @@ function collectProps(scene, world) {
       add(item.distance + copy * route.length, item.lane, item.kind, item.id);
     }
   }
-  for (let distance = Math.floor(scene.origin / 8) * 8 + 8; distance < scene.origin + FAR; distance += 8) {
-    const pose = route.at(distance);
-    const local = route.closed ? wrap(distance, route.length) : distance;
-    const hash = Math.round(local * 3) + world.route.seed * 51;
-    for (const side of [-1, 1]) {
-      const chance = noise(hash + side * 14);
-      const outer = pose.width + 2.15;
-      if (pose.section === 'village') {
-        if (Math.round(distance / 8) % 4 === (side > 0 ? 1 : 3)) add(distance, side * (outer + 4.6 + chance * 4), 'house', chance);
-        else if (Math.round(distance / 8) % 2 === 0) add(distance, side * (outer + .2), 'flag', side < 0);
-      } else if (pose.section === 'forest') {
-        add(distance, side * (outer + .9 + chance * 7.5), 'tree', chance);
-        if (chance > .52) add(distance + 3, side * (outer + 11.2), 'tree', chance * .6);
-      } else if (pose.section === 'tea' || pose.section === 'hairpin') {
-        add(distance, side * (outer + chance), 'tea', chance);
-        add(distance + 2.8, side * (outer + 5.45 + chance), 'tea', chance);
-        if (chance > .62) add(distance + 3.1, side * (outer + 10.4), 'tree', chance);
-      }
+  for (let copy = first; copy <= first + 1; copy++) {
+    const start = copy * route.length;
+    const lower = Math.max(0, Math.floor((scene.origin - start) / 8) * 8);
+    const upper = Math.min(route.length, scene.origin + FAR - start);
+    for (let local = lower; local < upper; local += 8) {
+      const distance = local + start;
+      const pose = route.at(distance);
+      const station = local / 8;
+      const hash = station * 37 + route.seed * 51;
       const curve = route.curve(distance);
-      if (Math.abs(curve) > .010 && Math.sign(curve) !== side && Math.round(distance / 8) % 2 === 0) add(distance, side * (pose.width + 1.18), 'turn', Math.sign(curve));
-      else if (pose.section === 'bridge' && Math.round(distance / 8) % 2 === 0) add(distance, side * (pose.width + 1.2), 'lamp', 0);
+      for (const side of [-1, 1]) {
+        const chance = noise(hash + side * 14);
+        const outer = pose.width + 2.15;
+        const phase = side < 0 ? 3 : 1;
+        if (pose.section === 'village') {
+          if (station % 4 === phase) {
+            const style = Math.floor(chance * 3);
+            add(distance, side * (outer + 5.7 + chance * 4.4), 'house', { style, side });
+          } else if (station % 2 === 0) {
+            add(distance, side * (outer + .32), 'flag', side < 0 ? 1 : 0);
+            if (chance > .43) add(distance + 2.8, side * (outer + 11 + chance * 5), 'tree', chance);
+          }
+        } else if (pose.section === 'forest') {
+          add(distance, side * (outer + 1.2 + chance * 7.8), 'tree', chance);
+          if (chance > .40) add(distance + 3, side * (outer + 12.2), 'tree', noise(hash + side * 31));
+        } else if (pose.section === 'tea' || pose.section === 'hairpin') {
+          add(distance, side * (outer + 1.1 + chance * .78), 'tea', chance);
+          add(distance + 2.8, side * (outer + 5.15 + chance * 1.3), 'tea', noise(hash + side * 28));
+          if (station % 2 === 0) add(distance + 5.1, side * (outer + 9.8 + chance * 2), 'tea', chance);
+          if (chance > .54) add(distance + 3.1, side * (outer + 11.5 + chance * 4), 'tree', chance * .94);
+          if (pose.section === 'tea' && station % 13 === 6 && side > 0) add(distance + 2, side * (outer + .63), 'sign');
+          if (pose.section === 'hairpin' && station % 3 !== 1) {
+            add(distance + 4.2, side * (pose.width + 1.88), 'barrier', station % 2);
+          }
+        }
+        if (Math.abs(curve) > .010 && Math.sign(curve) !== side && station % 2 === 0) {
+          add(distance, side * (pose.width + 1.20), 'turn', Math.sign(curve));
+        } else if (pose.section === 'bridge' && station % 2 === 0) {
+          add(distance, side * (pose.width + 1.32), 'lamp', side);
+        }
+      }
     }
   }
   for (const rival of world.rivals) add(rival.distance, rival.lane, 'rival', rival);
-  props.sort((a, b) => b.depth - a.depth);
+  props.sort((first, second) => second.depth - first.depth);
   return props;
+}
+
+function bridgeLamp(ctx, side, weather) {
+  ctx.scale(-side, 1);
+  line(ctx, '#263e46', 5.6, [[0,0],[0,-65],[-7,-70],[-15,-70]]);
+  line(ctx, '#95a39a', 1.3, [[-1,-1],[-1,-64],[-7,-68],[-13,-68]]);
+  box(ctx, '#596c6b', -5, -9, 9, 9, 1);
+  shape(ctx, '#31464d', [[-22,-73],[-8,-73],[-6,-68],[-22,-68]]);
+  if (weather) glow(ctx, -16, -67, 21, 15, [[0, '#ffd98b84'], [1, '#ffd98b00']]);
+  box(ctx, weather ? '#ffe5a8' : '#d6d4b4', -21, -69, 13, 2.4, 1);
 }
 
 function prop(ctx, sprite, world, weather) {
@@ -214,24 +364,27 @@ function prop(ctx, sprite, world, weather) {
     ctx.clip();
   }
   if (kind === 'rival') {
-    rearCar(ctx, variant.model, x, y, scale * .069, Math.sin(variant.distance / 9) * .18, world.weather === 1);
+    const size = scale * .069;
+    const angle = Math.sin(variant.distance / 9) * .18;
+    vehicleShadow(ctx, sprite, size, variant.model, world.weather, angle);
+    tireWake(ctx, sprite, size, variant, variant.model, world, angle);
+    rearCar(ctx, variant.model, x, y, size, angle, world.weather);
     ctx.restore();
     return;
   }
   ctx.translate(x, y);
-  const size = scale * ({ gate: .068, house: .14, tree: .105, flag: .078, tea: .077, turn: .061, lamp: .09, coin: .061, bale: .061 })[kind];
+  const size = scale * PROP_SIZE[kind];
   ctx.scale(size, size);
   if (kind === 'gate') gate(ctx, variant, world.weather === 2);
   if (kind === 'house') pavilion(ctx, variant, world.weather);
   if (kind === 'tree') tree(ctx, variant, weather);
-  if (kind === 'flag') pennant(ctx, variant);
-  if (kind === 'tea') teaBush(ctx, variant, weather);
+  if (kind === 'flag') pennant(ctx, variant, world.clock);
+  if (kind === 'tea') teaBush(ctx, variant, world.weather);
   if (kind === 'turn') chevron(ctx, variant);
-  if (kind === 'lamp') {
-    line(ctx, '#82948b', 3, [[0,0],[0,-70],[-8,-73]]);
-    ellipse(ctx, '#ffdf9850', -10, -71, 12, 7);
-    ellipse(ctx, '#ffe69e', -10, -71, 6, 2.5);
-  }
+  if (kind === 'lamp') bridgeLamp(ctx, variant, world.weather);
+  if (kind === 'crowd') crowd(ctx, variant, world.weather);
+  if (kind === 'barrier') barrier(ctx, variant, world.weather);
+  if (kind === 'sign') estateSign(ctx, world.weather);
   if (kind === 'coin') {
     const radius = 6.2 + Math.abs(Math.cos(world.clock * 3.7 + variant * .45)) * 5.6;
     ellipse(ctx, '#11233180', 0, 0, 10, 3);
@@ -253,57 +406,33 @@ function prop(ctx, sprite, world, weather) {
   ctx.restore();
 }
 
-function motionEffects(ctx, world, playerPose) {
-  const { clock, player } = world;
-  if (world.weather === 1) {
-    ctx.fillStyle = '#86b3cb13';
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    for (let index = 0; index < 135; index++) {
-      const x = wrap(noise(index * 17 + 1) * WIDTH - clock * (93 + index % 4 * 12), WIDTH);
-      const y = wrap(noise(index * 61 + 5) * HEIGHT + clock * (670 + index % 5 * 67), HEIGHT);
-      const length = 7 + index % 6 * 3;
-      line(ctx, index % 4 === 0 ? '#ddeff662' : '#cfe7fb37', index % 4 === 0 ? 1.24 : .72, [[x,y],[x- length*.35,y+length]]);
-    }
-  }
-  if (world.weather === 1 || player.drift || player.spin) {
-    for (let drop = 0; drop < (world.weather === 1 ? 39 : 19); drop++) {
-      const age = wrap(clock * 1.6 + noise(drop * 77 + 7), 1);
-      const side = drop % 2 ? 1 : -1;
-      const x = playerPose.x + side * (57 + age * (10 + noise(drop * 5) * 71)) - player.steer * age * 23;
-      const y = playerPose.y - 13 + age * 70 - noise(drop * 21) * 21;
-      ctx.globalAlpha = (1 - age) * .44;
-      ellipse(ctx, world.weather === 1 ? '#d2eaf5' : '#dcccb6', x, y, 1.5 + age * 11, 1 + age * 3);
-      ctx.globalAlpha = 1;
-    }
-  }
-  if (player.speed > 39 || player.boost) for (let index = 0; index < 24; index++) {
-    const side = index % 2 ? 1 : -1;
-    const age = wrap(clock * 2.5 + noise(index + 33), 1);
-    const x = WIDTH / 2 + side * (365 + noise(index * 19) * 194) * (.74 + age * .69);
-    const y = 354 + (75 + noise(index * 31) * 198) * (.42 + age * .82);
-    line(ctx, player.boost ? '#b6fff37d' : '#fff0be48', 1 + age * 1.2, [[x,y],[x+side*(17+age*45),y+9+age*24]]);
-  }
-}
-
 export function paintRace(ctx, world, mode) {
   const scene = camera(world, mode);
   const weather = WEATHER[world.weather];
   panorama(ctx, weather, world.weather, scene.shift, world.route.seed);
-  roadSurface(ctx, scene, world, weather);
+  const segments = visibleSegments(scene.rows);
+  roadSurface(ctx, segments, world, weather);
+  roadWeather(ctx, scene, world, segments);
   roadDetails(ctx, scene, world);
-  const playerPose = scene.project(world.player.distance, world.player.lane);
+  const { player } = world;
+  const playerPose = scene.project(player.distance, player.lane);
   const props = collectProps(scene, world);
   for (const sprite of props) if (sprite.depth >= NEAR) prop(ctx, sprite, world, weather);
-  const player = world.player;
+  const angle = player.spin ? Math.sin(player.spin * 14) * 1.8 : player.steer * (player.drift ? 1.25 : .56);
+  const size = playerPose.scale * (mode === 'menu' ? .084 : .068);
+  vehicleShadow(ctx, playerPose, size, world.car, world.weather, angle);
+  tireWake(ctx, playerPose, size, player, world.car, world, angle);
   if (player.boost) {
     const pulse = 5 + Math.sin(world.clock * 56) * 3;
     ellipse(ctx, '#8affdd52', playerPose.x, playerPose.y + 11, 69 + pulse, 12);
-    for (const side of [-1, 1]) shape(ctx, '#a9fff2', [[playerPose.x + side * 63,playerPose.y-9],[playerPose.x + side * 78,playerPose.y-8],[playerPose.x + side * 65,playerPose.y+18+pulse]]);
+    for (const side of [-1, 1]) {
+      shape(ctx, '#a9fff2', [[playerPose.x + side * 63,playerPose.y - 9],[playerPose.x + side * 78,playerPose.y - 8],[playerPose.x + side * 65,playerPose.y + 18 + pulse]]);
+    }
   }
-  const angle = player.spin ? Math.sin(player.spin * 14) * 1.8 : player.steer * (player.drift ? 1.25 : .56);
-  rearCar(ctx, world.car, playerPose.x, playerPose.y, playerPose.scale * (mode === 'menu' ? .084 : .068), angle, player.spin || world.weather === 1);
+  rearCar(ctx, world.car, playerPose.x, playerPose.y, size, angle, world.weather);
   for (const sprite of props) if (sprite.depth < NEAR) prop(ctx, sprite, world, weather);
-  motionEffects(ctx, world, playerPose);
+  if (world.weather === 0) daylightGlare(ctx, scene.shift);
+  motionWeather(ctx, world);
   const fade = gradient(ctx, 0, HEIGHT, 0, HEIGHT - 173, ['#0a151fb0','#0c1d2700']);
   ctx.fillStyle = fade;
   ctx.fillRect(0, HEIGHT - 173, WIDTH, 173);

@@ -32,3 +32,24 @@ export function gradient(ctx, x0, y0, x1, y1, colors) {
   colors.forEach((color, index) => paint.addColorStop(index / (colors.length - 1), color));
   return paint;
 }
+
+export function glow(ctx, x, y, radiusX, radiusY, stops) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(radiusX, radiusY);
+  const paint = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (const [offset, color] of stops) paint.addColorStop(offset, color);
+  ellipse(ctx, paint, 0, 0, 1, 1);
+  ctx.restore();
+}
+
+export function box(ctx, fill, x, y, width, height, radius = 0) {
+  ctx.fillStyle = fill;
+  if (radius && ctx.roundRect) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    ctx.fill();
+  } else {
+    ctx.fillRect(x, y, width, height);
+  }
+}
