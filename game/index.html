@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102526">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2310262a'/%3E%3Cpath d='M4 23 15 8l6 8 3-4 6 11z' fill='%23d9f778'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+  <title>Cianjur Grand Prix — Highland Road Series</title>
+</head>
+<body>
+  <main id="stage" aria-label="Cianjur Grand Prix">
+    <canvas id="road" width="1280" height="720" aria-hidden="true"></canvas>
+    <section id="menu" class="screen" aria-label="Main menu">
+      <div class="menu-shade"></div>
+      <div class="menu-copy">
+        <div class="series"><i class="slash-mark" aria-hidden="true"></i> HIGHLAND ROAD SERIES <span> / </span> WEST JAVA</div>
+        <h1>CIANJUR<br><em>GRAND PRIX</em></h1>
+        <div class="menu-tag"><i></i> ONE CIRCUIT. THREE DIFFERENT RACES.</div>
+        <p>From the tea terraces to the village grid.<br>Chase the sun, outrun the monsoon.</p>
+        <div class="menu-buttons">
+          <button class="primary play" data-action="setup"><span>PLAY</span><span class="button-tail">RACE SETUP &nbsp; ↗</span></button>
+          <div class="menu-secondary">
+            <button data-action="garage">CAR SELECT</button><button data-action="setup">TRACK</button><button data-action="help">HOW TO PLAY</button>
+          </div>
+        </div>
+        <div class="menu-record"><b>BEST TIMES</b><span>TEA HILLS <strong id="menu-loop">—</strong></span><span>DESCENT <strong id="menu-sprint">—</strong></span></div>
+      </div>
+      <div class="location-tag"><i>✦</i><div><b>MT. GEDE</b><span>CIANJUR · INDONESIA</span></div></div>
+      <div class="hero-label"><span id="hero-number">07</span><div><small>DRIVER ENTRY / GP</small><b id="hero-name">ANGKOT TURBO</b></div></div>
+      <footer class="conditions menu-conditions" aria-label="Circuit weather progression"></footer>
+    </section>
+
+    <section id="garage" class="screen gallery" aria-label="Car select" hidden>
+      <header class="panel-header"><div class="series"><i class="slash-mark" aria-hidden="true"></i> HIGHLAND ROAD SERIES <span> / </span> SERVICE PARK</div><button class="back" data-action="garage-back">← &nbsp; BACK</button></header>
+      <div class="panel-title"><div class="eyebrow">01 / DRIVER LOADOUT</div><h2>CHOOSE YOUR <em>RIDE.</em></h2><p>Four Cianjur machines, four ways to win.</p></div>
+      <div class="garage-grid" id="car-list" aria-label="Vehicles"></div>
+      <div class="panel-footer"><div><div class="eyebrow">CURRENT ENTRY</div><b id="selected-car">ANGKOT TURBO</b></div><button class="primary" data-action="confirm-car">CONFIRM CAR <span>↗</span></button></div>
+    </section>
+
+    <section id="setup" class="screen gallery" aria-label="Race setup" hidden>
+      <header class="panel-header"><div class="series"><i class="slash-mark" aria-hidden="true"></i> HIGHLAND ROAD SERIES <span> / </span> RACE CONTROL</div><button class="back" data-action="menu">← &nbsp; BACK</button></header>
+      <div class="panel-title"><div class="eyebrow">02 / EVENT SELECT</div><h2>PICK YOUR <em>ROAD.</em></h2><p>Two routes through the highlands.</p></div>
+      <div class="track-grid" id="track-list" aria-label="Tracks"></div>
+      <div class="panel-footer setup-footer">
+        <div class="lap-control"><div class="eyebrow" id="distance-label">RACE DISTANCE</div><div class="lap-buttons" aria-label="Lap count"><button data-action="laps" data-value="2">2 LAPS</button><button data-action="laps" data-value="3">3 LAPS</button></div><b id="sprint-label" hidden>1 LONG RUN · SOLO</b></div>
+        <button data-action="garage-setup" class="change-setup">CHANGE CAR <span id="setup-car">ANGKOT TURBO</span></button>
+        <button class="primary" data-action="start">START RACE <span>↗</span></button>
+      </div>
+      <div class="setup-conditions" id="setup-weather"></div>
+    </section>
+
+    <section id="help" class="screen gallery" aria-label="How to play" hidden>
+      <header class="panel-header"><div class="series"><i class="slash-mark" aria-hidden="true"></i> HIGHLAND ROAD SERIES <span> / </span> DRIVER BRIEFING</div><button class="back" data-action="menu">← &nbsp; BACK</button></header>
+      <div class="panel-title"><div class="eyebrow">FIELD MANUAL / 01</div><h2>DRIVE THE <em>WEATHER.</em></h2><p>One course, three states of grip. Read the road before you turn in.</p></div>
+      <div class="help-grid">
+        <article><div class="eyebrow">01 / CONTROL</div><h3>Hands on the wheel.</h3><div class="key-row"><span><kbd>↑</kbd> <kbd>W</kbd> / <kbd>↓</kbd> <kbd>S</kbd></span><b>Throttle / brake</b></div><div class="key-row"><span><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd></span><b>Steer left / right</b></div><div class="key-row"><span><kbd>SPACE</kbd></span><b>Hold while turning; release for boost</b></div><div class="key-row"><span><kbd>P</kbd> <kbd>ESC</kbd></span><b>Pause or resume</b></div></article>
+        <article><div class="eyebrow">02 / ON THE ROAD</div><h3>Make your own line.</h3><p><strong class="aqua">BOOST STRIPS</strong> Light-blue chevrons give a burst of speed.</p><p><strong class="gold">TEA TOKENS</strong> Collect coins for +100 points. Close passes earn +50.</p><p><strong class="coral">HAZARDS</strong> Oil and hay bales spin you out. Slow before sharp turns, especially in rain.</p><p><strong>THE CHECKERS</strong> Cross the line to advance laps, then cross again to finish.</p></article>
+      </div>
+      <button class="primary help-action" data-action="setup">BACK TO THE GRID <span>↗</span></button>
+    </section>
+
+    <section id="race" class="screen" aria-label="Race HUD" hidden>
+      <div class="race-header">
+        <div class="race-id"><i class="slash-mark" aria-hidden="true"></i><div><div class="eyebrow" id="race-track">TEA HILLS LOOP</div><b id="race-section">KAMPUNG START</b></div></div>
+        <div class="telemetry"><div><small>POSITION</small><b id="position">6<span>/6</span></b></div><div><small>LAP</small><b id="lap">1<span>/3</span></b></div><div class="time-slot"><small>RACE TIME</small><b id="race-time">00:00.00</b></div><div class="coin-slot"><small><i class="token-icon"></i> COINS</small><b id="coins">00</b></div></div>
+        <button class="icon pause-button" data-action="pause" aria-label="Pause race" title="Pause (P or Esc)">Ⅱ</button>
+      </div>
+      <div class="weather-chip" id="weather-chip"><i id="weather-icon">☀</i><div><small id="weather-label">LAP 01 / DRY</small><b id="weather-name">DAYLIGHT</b></div></div>
+      <div class="race-map"><div class="eyebrow">COURSE MAP</div><canvas id="map" width="157" height="147" aria-hidden="true"></canvas><div class="map-legend"><i></i> YOU <i></i> LINE</div></div>
+      <div id="countdown" class="countdown"><div id="countdown-title">LIGHTS OUT IN</div><b id="countdown-value">3</b><div class="race-lights"><i></i><i></i><i></i></div></div>
+      <div id="weather-alert" class="weather-alert" hidden><small>ROAD CONDITIONS UPDATED</small><strong id="weather-alert-name">MONSOON</strong></div>
+      <div id="race-toast" class="race-toast" hidden></div>
+      <div class="speedometer"><div class="eyebrow">VELOCITY <span id="speed-unit">KM/H</span></div><div id="speed">000</div><div class="speed-track"><i id="speed-fill"></i></div><div class="boost-meter"><span id="boost-label">BOOST / READY</span><i><b id="boost-fill"></b></i></div></div>
+      <div class="race-footer"><div><span id="race-points">0000</span> PTS</div><div class="lap-progress"><i id="lap-fill"></i></div><div id="lap-progress-text">0% OF LAP</div></div>
+    </section>
+
+    <section id="pause" class="screen modal" aria-label="Race paused" hidden>
+      <article><div class="series"><i class="slash-mark" aria-hidden="true"></i> RACE CONTROL <span> / </span> HOLD</div><h2>PAUSED.</h2><p>The grid is waiting.</p><button class="primary" data-action="resume">RESUME <span>↗</span></button><button data-action="start">RESTART RACE</button><button data-action="menu">QUIT TO MAIN MENU</button></article>
+    </section>
+
+    <section id="results" class="screen" aria-label="Race results" hidden>
+      <div class="result-shade"></div>
+      <div class="result-content">
+        <div class="series"><i class="slash-mark" aria-hidden="true"></i> HIGHLAND ROAD SERIES <span> / </span> CLASSIFICATION</div>
+        <div class="result-hero"><div class="result-rank" id="result-rank">01</div><div><div class="eyebrow" id="result-track">TEA HILLS LOOP / 3 LAPS</div><h2 id="result-title">RACE<br>WINNER.</h2><span class="result-status" id="result-status">◆ &nbsp; CHEQUERED FLAG</span></div></div>
+        <div class="result-data"><div><small>TOTAL TIME</small><b id="result-time">00:00.00</b></div><div><small>BEST LAP</small><b id="result-best">00:00.00</b></div><div><small>COINS</small><b id="result-coins">00</b></div><div><small>SCORE</small><b id="result-points">0000</b></div></div>
+        <div class="splits" id="splits"></div>
+        <div class="result-actions"><button class="primary" data-action="start">RACE AGAIN <span>↗</span></button><button data-action="garage-results">CHANGE CAR</button><button data-action="menu">MAIN MENU</button></div>
+      </div>
+      <div class="result-stamp"><svg viewBox="0 0 122 128" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M61 2 116 30v64l-55 32L6 94V30z M61 10l47 25v54l-47 27L14 89V35z"/><path fill="currentColor" d="M33 39h24v13H33zm24 13h24v13H57zM33 65h24v13H33zm24-26h24v13H57z" opacity=".17"/><path fill="none" stroke="currentColor" stroke-width="4" d="M46 80V38h39L76 49l9 11H47 M32 88h57"/><circle cx="61" cy="102" r="3" fill="currentColor"/></svg><b>FINISH VERIFIED</b><small>CIANJUR · WEST JAVA</small></div>
+      <footer class="conditions result-conditions"></footer>
+    </section>
+    <button id="sound" class="sound" data-action="sound" aria-pressed="false">SOUND OFF</button>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

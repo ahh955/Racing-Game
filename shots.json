@@ -1,0 +1,6 @@
+[
+  { "name": "1-cover.jpg", "query": "?shot=menu&seed=1" },
+  { "name": "2-garage.jpg", "query": "?shot=garage&seed=1" },
+  { "name": "3-race.jpg", "query": "?shot=race&seed=1" },
+  { "name": "4-results.jpg", "query": "?shot=results&seed=1" }
+]
